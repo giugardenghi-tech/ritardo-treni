@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ritardo Treni · Legnano</title>
+<style>
+body{font-family:system-ui,sans-serif;max-width:640px;margin:0 auto;padding:20px;background:#faf8f4;color:#1c1c1c;line-height:1.5}
+h1{margin:0;font-size:2rem}h2{font-size:1.1rem;margin-top:2rem}
+.sub,small{color:#666}
+.big{font-size:4rem;font-weight:700;color:#b3261e;line-height:1.1}
+.box{background:#fff;border:1px solid #e4e0d8;border-radius:12px;padding:16px;margin-top:12px}
+.num{font-size:1.6rem;font-weight:700}
+select{width:100%;padding:10px;font-size:1rem}
+table{width:100%;border-collapse:collapse;font-size:.9rem}
+td,th{padding:8px 4px;border-bottom:1px solid #e4e0d8;text-align:left}
+</style>
+</head>
+<body>
+<h1>Ritardo Treni</h1>
+<div class="sub">Osservatorio indipendente sui treni a Legnano. Non affiliato a Trenord o Trenitalia.</div>
+<p id="stato">Carico i dati…</p>
+
+<div class="box">
+  <label for="scelta"><b>Quale treno prendi?</b></label>
+  <select id="scelta"></select>
+  <div class="big" id="persi">–</div>
+  <div id="spiega"></div>
+</div>
+
+<h2>Tutti i treni osservati</h2>
+<div class="box"><span class="num" id="tot">–</span> partenze registrate</div>
+<div class="box"><span class="num" id="rit">–</span> in ritardo di almeno 1 minuto</div>
+<div class="box"><span class="num" id="media">–</span> minuti di ritardo medio per partenza</div>
+<div class="box"><span class="num" id="sop">–</span> soppressioni (treno o fermata)</div>
+
+<h2>Ultime rilevazioni</h2>
+<table><thead><tr><th>Giorno</th><th>Ora</th><th>Per</th><th>Esito</th></tr></thead><tbody id="righe"></tbody></table>
+
+<p><small>Come calcoliamo: ritardo = partenza rilevata meno partenza prevista, secondo ViaggiaTreno (fonte non ufficiale per noi). Gli anticipi valgono zero. Le soppressioni sono contate a parte e non aggiungono minuti. La raccolta può avere buchi.</small></p>
+
+<script>
+const DATI = "https://raw.githubusercontent.com/giugardenghi-tech/ritardo-treni/main/dati/legnano.csv";
+const $ = id => document.getElementById(id);
+const soppresso = r => r.stato === "soppresso" || r.stato === "fermata soppressa";
+const partito = r => !soppresso(r) && r.ritardo_partenza !== "";
+const minuti = r => Math.max(0, Number(r.ritardo_partenza));
+const somma = l => l.reduce((s, r) => s + minuti(r), 0);
+const num = n => n.toLocaleString("it-IT", {maximumFractionDigits: 1});
+const nome = r => r.partenza_prevista.slice(0, 5) + " per " + r.destinazione;
+
+function leggi(testo) {
+  const [testa, ...righe] = testo.trim().split(/\r?\n/).map(r => r.match(/("([^"]|"")*"|[^,]*)(,|$)/g)
+    .map(c => c.replace(/,$/, "").replace(/^"|"$/g, "")));
+  return righe.map(r => Object.fromEntries(testa.map((k, i) => [k, r[i] || ""])));
+}
+
+function mostraScelta(dati) {
+  const mie = dati.filter(r => nome(r) === $("scelta").value);
+  const fatte = mie.filter(partito);
+  $("persi").textContent = fatte.length ? num(somma(fatte)) + " min" : "–";
+  $("spiega").textContent = "persi alla partenza in " + fatte.length + " corse registrate; soppressioni: " + mie.filter(soppresso).length + ".";
+}
+
+function mostra(dati) {
+  const fatte = dati.filter(partito);
+  $("tot").textContent = fatte.length;
+  $("rit").textContent = fatte.filter(r => minuti(r) >= 1).length;
+  $("media").textContent = fatte.length ? num(somma(fatte) / fatte.length) : "–";
+  $("sop").textContent = dati.filter(soppresso).length;
+
+  const nomi = [...new Set(dati.filter(r => r.partenza_prevista && r.destinazione).map(nome))].sort();
+  nomi.forEach(n => $("scelta").add(new Option(n, n)));
+  $("scelta").onchange = () => mostraScelta(dati);
+  mostraScelta(dati);
+
+  const chiave = r => r.data + r.partenza_prevista;
+  dati.filter(r => partito(r) || soppresso(r)).sort((a, b) => chiave(b).localeCompare(chiave(a))).slice(0, 30).forEach(r => {
+    const tr = $("righe").insertRow();
+    [r.data.split("-").reverse().slice(0, 2).join("/"), r.partenza_prevista.slice(0, 5), r.destinazione,
+     soppresso(r) ? "Soppresso" : minuti(r) > 0 ? "+" + num(minuti(r)) + " min" : "In orario"]
+      .forEach(v => tr.insertCell().textContent = v);
+  });
+
+  const giorni = dati.map(r => r.data).sort();
+  $("stato").textContent = "Dati dal " + giorni[0].split("-").reverse().join("/") + " al " + giorni.at(-1).split("-").reverse().join("/") + ".";
+}
+
+fetch(DATI, {cache: "no-store"})
+  .then(r => { if (!r.ok) throw new Error(r.status); return r.text(); })
+  .then(t => mostra(leggi(t)))
+  .catch(() => $("stato").textContent = "Non riesco a leggere i dati. Riprova tra qualche minuto.");
+</script>
+</body>
+</html>

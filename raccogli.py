@@ -7,11 +7,17 @@ BASE = "http://www.viaggiatreno.it/infomobilita/resteasy/viaggiatreno/"
 STAZIONE = "LEGNANO"
 TRENORD = 63
 FILE = "dati/legnano.csv"
+CHECKPOINTS = {
+    "S01645": "MILANO PORTA GARIBALDI",
+    "S01647": "MILANO PORTA GARIBALDI SOTTERRANEA",
+}
 ROMA = ZoneInfo("Europe/Rome")
 CAMPI = ["data", "treno", "origine", "destinazione", "cod_origine", "data_partenza",
          "arrivo_previsto", "arrivo_reale", "ritardo_arrivo",
          "partenza_prevista", "partenza_reale", "ritardo_partenza",
-         "stato", "ultimo_controllo"]
+         "stato", "ultimo_controllo", "checkpoint_stazione", "checkpoint_codice",
+         "checkpoint_arrivo_previsto", "checkpoint_arrivo_reale",
+         "checkpoint_ritardo_arrivo", "checkpoint_stato"]
 
 
 def chiedi(percorso):
@@ -54,7 +60,9 @@ def scrivi(righe):
 
 
 def aggiorna(riga, treno, stazione, adesso):
-    fermata = next((f for f in treno.get("fermate") or [] if f.get("id") == stazione), {})
+    fermate = treno.get("fermate") or []
+    posizione_legnano = next((i for i, f in enumerate(fermate) if f.get("id") == stazione), None)
+    fermata = fermate[posizione_legnano] if posizione_legnano is not None else {}
     ap, ar = fermata.get("arrivo_teorico"), fermata.get("arrivoReale")
     pp, pr = fermata.get("partenza_teorica"), fermata.get("partenzaReale")
     riga.update(origine=treno.get("origine") or riga["origine"],
@@ -64,6 +72,32 @@ def aggiorna(riga, treno, stazione, adesso):
                 partenza_prevista=ora(pp) or riga["partenza_prevista"], partenza_reale=ora(pr),
                 ritardo_partenza=minuti(pp, pr),
                 ultimo_controllo=adesso.isoformat(timespec="seconds"))
+
+    successive = fermate[posizione_legnano + 1:] if posizione_legnano is not None else []
+    checkpoint = next((f for f in successive if f.get("id") in CHECKPOINTS), None)
+    if checkpoint:
+        cp_id = checkpoint.get("id")
+        cp_ap, cp_ar = checkpoint.get("arrivo_teorico"), checkpoint.get("arrivoReale")
+        if treno.get("provvedimento") == 1:
+            cp_stato = "treno soppresso"
+        elif checkpoint.get("actualFermataType") == 3:
+            cp_stato = "fermata soppressa"
+        elif cp_ar:
+            cp_stato = "rilevato"
+        elif cp_ap and adesso.timestamp() - cp_ap / 1000 > 7200:
+            cp_stato = "non rilevato"
+        elif not cp_ap and adesso.timestamp() - int(riga["data_partenza"]) / 1000 > 2 * 86400:
+            cp_stato = "orario non disponibile"
+        else:
+            cp_stato = "in attesa"
+        riga.update(checkpoint_stazione=CHECKPOINTS[cp_id], checkpoint_codice=cp_id,
+                    checkpoint_arrivo_previsto=ora(cp_ap), checkpoint_arrivo_reale=ora(cp_ar),
+                    checkpoint_ritardo_arrivo=minuti(cp_ap, cp_ar), checkpoint_stato=cp_stato)
+    else:
+        riga.update(checkpoint_stazione="", checkpoint_codice="", checkpoint_arrivo_previsto="",
+                    checkpoint_arrivo_reale="", checkpoint_ritardo_arrivo="",
+                    checkpoint_stato="non previsto")
+
     previsto = pp or ap
     if treno.get("provvedimento") == 1:
         riga["stato"] = "soppresso"
@@ -100,7 +134,8 @@ def main():
     # Ricontrolla i treni non ancora chiusi, anche se spariti dal tabellone.
     errori = 0
     for (data_partenza, origine, numero), riga in righe.items():
-        aperto = riga["stato"] == "in attesa" or (riga["stato"] == "rilevato" and not riga["partenza_reale"])
+        cp_stato = riga.get("checkpoint_stato", "")
+        aperto = cp_stato not in ("rilevato", "treno soppresso", "fermata soppressa", "non rilevato", "orario non disponibile", "non previsto")
         recente = adesso.timestamp() - int(data_partenza) / 1000 < 2 * 86400
         if not (aperto and recente):
             continue

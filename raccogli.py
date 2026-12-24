@@ -141,7 +141,9 @@ def main():
     errori = 0
     for (data_partenza, origine, numero), riga in righe.items():
         cp_stato = riga.get("checkpoint_stato", "")
-        aperto = cp_stato not in ("rilevato", "treno soppresso", "fermata soppressa", "non rilevato", "orario non disponibile", "non previsto")
+        partenza_aperta = riga["stato"] == "in attesa" or (riga["stato"] == "rilevato" and not riga["partenza_reale"])
+        checkpoint_aperto = cp_stato not in ("rilevato", "treno soppresso", "fermata soppressa", "non rilevato", "orario non disponibile", "non previsto")
+        aperto = partenza_aperta or checkpoint_aperto
         recente = adesso.timestamp() - int(data_partenza) / 1000 < 2 * 86400
         if not (aperto and recente):
             continue

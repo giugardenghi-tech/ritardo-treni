@@ -266,6 +266,8 @@ footer{padding:0 0 25px;color:#728087;font-size:.78rem}
       <a class="workflow-link" href="https://github.com/giugardenghi-tech/ritardo-treni/actions/workflows/raccogli.yml" target="_blank" rel="noopener">Apri lo storico dei controlli</a>
     </div>
 
+    <p id="preliminare" hidden style="margin:14px 0 0;padding:11px 14px;border-radius:11px;background:var(--gold-soft);border:1px solid var(--gold)"></p>
+
     <section class="purpose" aria-labelledby="purpose-title">
       <div class="purpose-top">
         <div>
@@ -441,6 +443,9 @@ function mostra(dati) {
   });
 
   const giorni = dati.map(r => r.data).filter(Boolean).sort();
+  const quanti = new Set(giorni).size;
+  $("preliminare").hidden = quanti >= 14;
+  $("preliminare").textContent = "Dati preliminari: " + (quanti === 1 ? "un solo giorno" : quanti + " giorni") + " di osservazione. Percentuali e medie non descrivono ancora il servizio abituale.";
   if (giorni.length) {
     const ultimo = dati.map(r => r.ultimo_controllo).filter(Boolean).sort().at(-1);
     const ultimoTesto = ultimo ? " · ultima corsa aggiornata " + new Date(ultimo).toLocaleString("it-IT", {dateStyle:"short", timeStyle:"short"}) : "";
@@ -470,7 +475,7 @@ async function mostraUltimoFlusso() {
     const completata = ultima.status === "completed";
     const esito = completata ? (ultima.conclusion === "success" ? "completata" : "non riuscita") : "in corso";
     const oraFlusso = new Date(ultima.updated_at || ultima.created_at);
-    const vecchia = completata && ultima.conclusion === "success" && Date.now() - oraFlusso.getTime() > 10 * 60 * 1000;
+    const vecchia = completata && ultima.conclusion === "success" && Date.now() - oraFlusso.getTime() > 60 * 60 * 1000;
     stato.classList.toggle("stale", vecchia || (completata && ultima.conclusion !== "success"));
     stato.textContent = "Ultima raccolta GitHub: " + oraFlusso.toLocaleString("it-IT", {dateStyle:"short", timeStyle:"short"}) + " · " + esito + (vecchia ? " · in ritardo" : "");
   } catch {

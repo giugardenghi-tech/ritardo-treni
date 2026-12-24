@@ -5,14 +5,16 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Ritardo Treni · Legnano</title>
 <style>
-body{font-family:system-ui,sans-serif;max-width:640px;margin:0 auto;padding:20px;background:#faf8f4;color:#1c1c1c;line-height:1.5}
+body{font-family:system-ui,sans-serif;max-width:760px;margin:0 auto;padding:20px;background:#faf8f4;color:#1c1c1c;line-height:1.5}
 h1{margin:0;font-size:2rem}h2{font-size:1.1rem;margin-top:2rem}
 .sub,small{color:#666}
-.big{font-size:4rem;font-weight:700;color:#b3261e;line-height:1.1}
+.big{font-size:3.5rem;font-weight:700;color:#b3261e;line-height:1.1}
 .box{background:#fff;border:1px solid #e4e0d8;border-radius:12px;padding:16px;margin-top:12px}
 .num{font-size:1.6rem;font-weight:700}
-select{width:100%;padding:10px;font-size:1rem}
-table{width:100%;border-collapse:collapse;font-size:.9rem}
+select{width:100%;padding:10px;font-size:1rem;margin:6px 0 12px}
+.metric-label{color:#555}
+.table-wrap{overflow-x:auto}
+table{width:100%;border-collapse:collapse;font-size:.9rem;min-width:520px}
 td,th{padding:8px 4px;border-bottom:1px solid #e4e0d8;text-align:left}
 </style>
 </head>
@@ -22,20 +24,27 @@ td,th{padding:8px 4px;border-bottom:1px solid #e4e0d8;text-align:left}
 <p id="stato">Carico i dati…</p>
 
 <div class="box">
-  <label for="scelta"><b>Quale treno prendi?</b></label>
+  <label for="scelta"><b>Scegli una corsa</b></label>
   <select id="scelta"></select>
   <div class="big" id="persi">–</div>
+  <div class="metric-label">minuti di ritardo alla partenza, sommati sulle corse rilevate</div>
   <div id="spiega"></div>
 </div>
 
 <h2>Tutti i treni osservati</h2>
-<div class="box"><span class="num" id="tot">–</span> partenze registrate</div>
-<div class="box"><span class="num" id="rit">–</span> in ritardo di almeno 1 minuto</div>
-<div class="box"><span class="num" id="media">–</span> minuti di ritardo medio per partenza</div>
-<div class="box"><span class="num" id="sop">–</span> soppressioni (treno o fermata)</div>
+<div class="box"><span class="num" id="tot">–</span> partenze con orario effettivo rilevato</div>
+<div class="box"><span class="num" id="perc">–</span> in ritardo di almeno 1 minuto (<span id="rit">–</span> partenze)</div>
+<div class="box"><span class="num" id="media">–</span> minuti di ritardo medio per partenza rilevata</div>
+<div class="box"><span class="num" id="sop">–</span> soppressioni di treno o fermata</div>
+<div class="box"><span class="num" id="pg">–</span> arrivi in ritardo di almeno 1 minuto a Milano Porta Garibaldi (<span id="pg-n">0</span> arrivi rilevati)</div>
+<div class="box"><span class="num" id="variazione-pg">–</span> minuti di variazione media del ritardo da Legnano a Milano Porta Garibaldi. Positivo: ritardo aumentato; negativo: tempo recuperato.</div>
+<div class="box"><span class="num" id="pgu">–</span> arrivi in ritardo di almeno 1 minuto a Milano Porta Garibaldi Sotterranea (<span id="pgu-n">0</span> arrivi rilevati)</div>
+<div class="box"><span class="num" id="variazione-pgu">–</span> minuti di variazione media del ritardo da Legnano a Porta Garibaldi Sotterranea. Positivo: ritardo aumentato; negativo: tempo recuperato.</div>
 
 <h2>Ultime rilevazioni</h2>
-<table><thead><tr><th>Giorno</th><th>Ora</th><th>Per</th><th>Esito</th></tr></thead><tbody id="righe"></tbody></table>
+<div class="table-wrap">
+<table><thead><tr><th>Giorno</th><th>Ora Legnano</th><th>Treno</th><th>Destinazione</th><th>Ritardo a Legnano</th><th>Checkpoint Milano</th></tr></thead><tbody id="righe"></tbody></table>
+</div>
 
 <p><small>Come calcoliamo: ritardo = partenza rilevata meno partenza prevista, secondo ViaggiaTreno (fonte non ufficiale per noi). Gli anticipi valgono zero. Le soppressioni sono contate a parte e non aggiungono minuti. La raccolta può avere buchi.</small></p>
 
@@ -47,7 +56,7 @@ const partito = r => !soppresso(r) && r.ritardo_partenza !== "";
 const minuti = r => Math.max(0, Number(r.ritardo_partenza));
 const somma = l => l.reduce((s, r) => s + minuti(r), 0);
 const num = n => n.toLocaleString("it-IT", {maximumFractionDigits: 1});
-const nome = r => r.partenza_prevista.slice(0, 5) + " per " + r.destinazione;
+const nome = r => `${r.partenza_prevista.slice(0, 5)} · treno ${r.treno} · ${r.origine} → ${r.destinazione}`;
 
 function leggi(testo) {
   const [testa, ...righe] = testo.trim().split(/\r?\n/).map(r => r.match(/("([^"]|"")*"|[^,]*)(,|$)/g)
@@ -65,9 +74,27 @@ function mostraScelta(dati) {
 function mostra(dati) {
   const fatte = dati.filter(partito);
   $("tot").textContent = fatte.length;
-  $("rit").textContent = fatte.filter(r => minuti(r) >= 1).length;
+  const inRitardo = fatte.filter(r => minuti(r) >= 1).length;
+  $("rit").textContent = inRitardo;
+  $("perc").textContent = fatte.length ? num(inRitardo / fatte.length * 100) + "%" : "–";
   $("media").textContent = fatte.length ? num(somma(fatte) / fatte.length) : "–";
   $("sop").textContent = dati.filter(soppresso).length;
+
+  function mostraCheckpoint(codice, idPercentuale, idNumero, idVariazione) {
+    const arrivi = dati.filter(r => r.checkpoint_codice === codice && r.checkpoint_arrivo_reale && r.checkpoint_ritardo_arrivo !== "");
+    const inRitardoMilano = arrivi.filter(r => Number(r.checkpoint_ritardo_arrivo) >= 1).length;
+    $(idNumero).textContent = arrivi.length;
+    $(idPercentuale).textContent = arrivi.length ? num(inRitardoMilano / arrivi.length * 100) + "%" : "–";
+    const confrontabili = arrivi.filter(r => r.ritardo_partenza !== "");
+    if (confrontabili.length) {
+      const variazione = confrontabili.reduce((totale, r) => totale + Number(r.checkpoint_ritardo_arrivo) - Number(r.ritardo_partenza), 0) / confrontabili.length;
+      $(idVariazione).textContent = (variazione > 0 ? "+" : "") + num(variazione);
+    } else {
+      $(idVariazione).textContent = "–";
+    }
+  }
+  mostraCheckpoint("S01645", "pg", "pg-n", "variazione-pg");
+  mostraCheckpoint("S01647", "pgu", "pgu-n", "variazione-pgu");
 
   const nomi = [...new Set(dati.filter(r => r.partenza_prevista && r.destinazione).map(nome))].sort();
   nomi.forEach(n => $("scelta").add(new Option(n, n)));
@@ -75,15 +102,19 @@ function mostra(dati) {
   mostraScelta(dati);
 
   const chiave = r => r.data + r.partenza_prevista;
-  dati.filter(r => partito(r) || soppresso(r)).sort((a, b) => chiave(b).localeCompare(chiave(a))).slice(0, 30).forEach(r => {
+  dati.filter(r => partito(r) || soppresso(r) || r.checkpoint_stato === "in attesa").sort((a, b) => chiave(b).localeCompare(chiave(a))).slice(0, 30).forEach(r => {
     const tr = $("righe").insertRow();
-    [r.data.split("-").reverse().slice(0, 2).join("/"), r.partenza_prevista.slice(0, 5), r.destinazione,
-     soppresso(r) ? "Soppresso" : minuti(r) > 0 ? "+" + num(minuti(r)) + " min" : "In orario"]
+    const ritardoMilano = r.checkpoint_stato === "rilevato" && r.checkpoint_ritardo_arrivo !== ""
+      ? (Number(r.checkpoint_ritardo_arrivo) > 0 ? "+" : "") + num(Number(r.checkpoint_ritardo_arrivo)) + " min"
+      : r.checkpoint_stato || "Non previsto";
+    [r.data.split("-").reverse().slice(0, 2).join("/"), r.partenza_prevista.slice(0, 5), r.treno, r.destinazione,
+     soppresso(r) ? "Soppresso" : minuti(r) > 0 ? "+" + num(minuti(r)) + " min" : "In orario",
+     (r.checkpoint_stazione ? r.checkpoint_stazione + ": " : "") + ritardoMilano]
       .forEach(v => tr.insertCell().textContent = v);
   });
 
   const giorni = dati.map(r => r.data).sort();
-  $("stato").textContent = "Dati dal " + giorni[0].split("-").reverse().join("/") + " al " + giorni.at(-1).split("-").reverse().join("/") + ".";
+  $("stato").textContent = "Dati dal " + giorni[0].split("-").reverse().join("/") + " al " + giorni.at(-1).split("-").reverse().join("/") + ". La percentuale considera solo le partenze con orario effettivo rilevato; soglia di ritardo: almeno 1 minuto.";
 }
 
 fetch(DATI, {cache: "no-store"})

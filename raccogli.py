@@ -2,7 +2,6 @@
 import csv, json, os, time, urllib.parse, urllib.request
 from datetime import datetime
 from zoneinfo import ZoneInfo
-
 BASE = "http://www.viaggiatreno.it/infomobilita/resteasy/viaggiatreno/"
 STAZIONE = "LEGNANO"
 TRENORD = 63
@@ -18,47 +17,40 @@ CAMPI = ["data", "treno", "origine", "destinazione", "cod_origine", "data_parten
          "stato", "ultimo_controllo", "checkpoint_stazione", "checkpoint_codice",
          "checkpoint_arrivo_previsto", "checkpoint_arrivo_reale",
          "checkpoint_ritardo_arrivo", "checkpoint_stato"]
-
-
 def chiedi(percorso):
     richiesta = urllib.request.Request(BASE + percorso, headers={"User-Agent": "osservatorio-treni"})
     with urllib.request.urlopen(richiesta, timeout=30) as risposta:
         testo = risposta.read().decode("utf-8")
     time.sleep(0.5)  # non sovraccaricare il servizio
     return testo
-
-
 def codice_stazione():
     for riga in chiedi("autocompletaStazione/" + STAZIONE).splitlines():
         nome, _, codice = riga.partition("|")
         if nome.strip() == STAZIONE:
             return codice.strip()
     raise SystemExit("Stazione non trovata")
-
-
 def ora(ms):
     return datetime.fromtimestamp(ms / 1000, ROMA).strftime("%H:%M:%S") if ms else ""
-
-
 def minuti(previsto, reale):
     return round((reale - previsto) / 60000, 1) if previsto and reale else ""
-
-
 def leggi():
     if not os.path.exists(FILE):
         return {}
     with open(FILE, newline="", encoding="utf-8") as f:
         return {(r["data_partenza"], r["cod_origine"], r["treno"]): r for r in csv.DictReader(f)}
-
-
+        righe = {}
+        for riga_letta in csv.DictReader(f):
+            # Compatibilità con il CSV precedente, che non aveva i campi checkpoint.
+            riga = {campo: riga_letta.get(campo, "") for campo in CAMPI}
+            chiave = (riga["data_partenza"], riga["cod_origine"], riga["treno"])
+            righe[chiave] = riga
+        return righe
 def scrivi(righe):
     os.makedirs(os.path.dirname(FILE), exist_ok=True)
     with open(FILE, "w", newline="", encoding="utf-8") as f:
         w = csv.DictWriter(f, fieldnames=CAMPI)
         w.writeheader()
         w.writerows(righe[k] for k in sorted(righe))
-
-
 def aggiorna(riga, treno, stazione, adesso):
     fermate = treno.get("fermate") or []
     posizione_legnano = next((i for i, f in enumerate(fermate) if f.get("id") == stazione), None)
@@ -72,7 +64,6 @@ def aggiorna(riga, treno, stazione, adesso):
                 partenza_prevista=ora(pp) or riga["partenza_prevista"], partenza_reale=ora(pr),
                 ritardo_partenza=minuti(pp, pr),
                 ultimo_controllo=adesso.isoformat(timespec="seconds"))
-
     successive = fermate[posizione_legnano + 1:] if posizione_legnano is not None else []
     checkpoint = next((f for f in successive if f.get("id") in CHECKPOINTS), None)
     if checkpoint:
@@ -97,7 +88,6 @@ def aggiorna(riga, treno, stazione, adesso):
         riga.update(checkpoint_stazione="", checkpoint_codice="", checkpoint_arrivo_previsto="",
                     checkpoint_arrivo_reale="", checkpoint_ritardo_arrivo="",
                     checkpoint_stato="non previsto")
-
     previsto = pp or ap
     if treno.get("provvedimento") == 1:
         riga["stato"] = "soppresso"
@@ -109,14 +99,11 @@ def aggiorna(riga, treno, stazione, adesso):
         riga["stato"] = "non rilevato"
     else:
         riga["stato"] = "in attesa"
-
-
 def main():
     adesso = datetime.now(ROMA)
     stazione = codice_stazione()
     righe = leggi()
     quando = urllib.parse.quote(adesso.strftime("%a %b %d %Y %H:%M:%S GMT%z"))
-
     for tabellone in ("partenze", "arrivi"):
         for t in json.loads(chiedi(f"{tabellone}/{stazione}/{quando}")):
             if t.get("codiceCliente") != TRENORD:
@@ -130,7 +117,6 @@ def main():
                 righe[chiave] = riga
             if t.get("provvedimento") == 1:
                 righe[chiave]["stato"] = "soppresso"
-
     # Ricontrolla i treni non ancora chiusi, anche se spariti dal tabellone.
     errori = 0
     for (data_partenza, origine, numero), riga in righe.items():
@@ -146,10 +132,7 @@ def main():
         except (OSError, ValueError) as e:
             errori += 1
             print("Treno", numero, "non letto:", e)
-
     scrivi(righe)
     print(f"{len(righe)} treni in archivio, {errori} errori")
-
-
 if __name__ == "__main__":
     main()

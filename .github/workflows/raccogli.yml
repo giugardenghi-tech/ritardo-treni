@@ -2,7 +2,7 @@ name: Raccogli dati
 on:
   workflow_dispatch:
   schedule:
-    - cron: "*/5 * * * *"
+    - cron: "*/15 * * * *"
 permissions:
   contents: write
 concurrency:
@@ -10,13 +10,22 @@ concurrency:
 jobs:
   raccogli:
     runs-on: ubuntu-latest
+    timeout-minutes: 355
     steps:
       - uses: actions/checkout@v4
-      - run: python3 raccogli.py
-      - name: Salva i dati
+      - name: Raccogli e salva ogni 5 minuti
         run: |
-          [ -d dati ] || exit 0
           git config user.name "osservatorio"
           git config user.email "osservatorio@users.noreply.github.com"
-          git add dati
-          git diff --cached --quiet || (git commit -m "Nuove rilevazioni" && git push)
+          riusciti=0
+          for giro in $(seq 1 64); do
+            git pull -q --rebase || echo "Aggiornamento non riuscito"
+            if python3 raccogli.py; then riusciti=1; else echo "Raccolta non riuscita"; fi
+            if [ -d dati ]; then
+              git add dati
+              git diff --cached --quiet || git commit -qm "Nuove rilevazioni"
+              { git pull -q --rebase && git push -q; } || echo "Salvataggio non riuscito"
+            fi
+            sleep 300
+          done
+          [ "$riusciti" = 1 ]

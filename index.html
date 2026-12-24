@@ -302,6 +302,17 @@ footer{padding:0 0 25px;color:#728087;font-size:.78rem}
       <div class="impact-callout" role="status"><div class="impact-icon" aria-hidden="true">!</div><div><span class="impact-label">Il dato del campione</span><strong class="impact-title" id="impatto">Calcolo il riepilogo delle partenze…</strong><span class="impact-note" id="impatto-note">Le soppressioni sono conteggiate a parte.</span></div></div>
     </section>
 
+    <section class="section" aria-labelledby="soglie-title">
+      <div class="section-heading"><h2 id="soglie-title">Quanta attesa resta sotto la soglia?</h2><p>Le stesse partenze da Legnano, contate con tre metri diversi.</p></div>
+      <div class="metrics" style="grid-template-columns:repeat(auto-fit,minmax(160px,1fr))">
+        <article class="metric-card"><div class="metric-label">Almeno 1 minuto</div><strong class="metric-value alert" id="s1">–</strong><div class="metric-foot" id="s1n"></div></article>
+        <article class="metric-card"><div class="metric-label">Oltre 5 minuti</div><strong class="metric-value" id="s5">–</strong><div class="metric-foot" id="s5n"></div></article>
+        <article class="metric-card"><div class="metric-label">Oltre 15 minuti</div><strong class="metric-value" id="s15">–</strong><div class="metric-foot" id="s15n"></div></article>
+      </div>
+      <p class="purpose-note" id="sotto"></p>
+      <p class="metric-foot">La soglia di 15 minuti è quella usata per l’indennizzo agli abbonati, che però riguarda l’arrivo a destinazione, conta anche le soppressioni e si calcola su un intero mese. Questo confronto non dice se spetta un rimborso.</p>
+    </section>
+
     <section class="section" aria-labelledby="checkpoint-title">
       <div class="section-heading"><h2 id="checkpoint-title">E all’arrivo a Porta Garibaldi?</h2><p>Ogni checkpoint è separato. La variazione confronta il ritardo alla partenza da Legnano con quello all’arrivo a Milano.</p></div>
       <div class="checkpoint-grid">
@@ -397,6 +408,14 @@ function mostra(dati) {
     $("impatto").textContent = "Non ci sono ancora partenze effettive sufficienti per calcolare la quota di ritardo.";
     $("impatto-note").textContent = "Le soppressioni sono conteggiate a parte.";
   }
+
+  [["s1", m => m >= 1], ["s5", m => m > 5], ["s15", m => m > 15]].forEach(([id, oltre]) => {
+    const n = fatte.filter(r => oltre(minuti(r))).length;
+    $(id).textContent = fatte.length ? num(n / fatte.length * 100) + "%" : "–";
+    $(id + "n").textContent = n + " partenze su " + fatte.length;
+  });
+  const totale = somma(fatte);
+  $("sotto").textContent = totale ? "Dei " + num(totale) + " minuti di ritardo registrati, " + num(somma(fatte.filter(r => minuti(r) <= 15))) + " vengono da partenze in ritardo di 15 minuti o meno." : "";
 
   function mostraCheckpoint(codice, idPercentuale, idNumero, idVariazione, idSpiega) {
     const arrivi = dati.filter(r => r.checkpoint_codice === codice && r.checkpoint_arrivo_reale && r.checkpoint_ritardo_arrivo !== "");
